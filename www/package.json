@@ -89,7 +89,7 @@
     "@typescript-eslint/parser": "^8.72.2",
     "@vitest/coverage-v8": "5.1.0",
     "esbuild": "^0.28.2",
-    "eslint": "~10.14.0",
+    "eslint": "~10.16.0",
     "eslint-config-prettier": "^10.1.8",
     "nx": "24.1.0",
     "prettier": "^3.9.10",
