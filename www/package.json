@@ -59,7 +59,7 @@
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "^2.9.7",
     "@analogjs/vitest-angular": "^2.9.7",
-    "@angular-devkit/core": "22.2.6",
+    "@angular-devkit/core": "22.3.0",
     "@angular-devkit/schematics": "22.3.0",
     "@angular-eslint/eslint-plugin": "~22.8.0",
     "@angular-eslint/eslint-plugin-template": "~22.8.0",
@@ -108,16 +108,13 @@
   },
   "overrides": {
     "undici": "8.12.4",
-    "glob": "14.0.2",
-    "minimatch": "11.0.5",
-    "nx": {
-      "minimatch": "10.2.5"
+    "glob": "14.0.8",
+    "minimatch": "11.0.11",
+    "node-gyp": {
+      "tar": "8.1.5"
     },
-    "@nx/devkit": {
-      "minimatch": "10.2.5"
-    },
-    "@nx/jest": {
-      "minimatch": "10.2.5"
+    "sqlite3": {
+      "tar": "8.1.5"
     }
   },
   "allowScripts": {
