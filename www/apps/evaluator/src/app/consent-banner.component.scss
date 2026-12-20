@@ -1,0 +1,44 @@
+:host {
+  display: block;
+  width: calc(100% - 2rem);
+  max-width: 36rem;
+}
+
+.consent {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 1rem 0 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid #99f3ff;
+  background: #111;
+  color: #fff;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.consent p {
+  margin: 0 0 0.75rem;
+}
+
+.consent-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.consent button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid #99f3ff;
+  padding: 0.35rem 0.8rem;
+}
+
+.consent-reject {
+  background: transparent;
+  color: #99f3ff;
+}
+
+.consent-accept {
+  background: #99f3ff;
+  color: #111;
+}

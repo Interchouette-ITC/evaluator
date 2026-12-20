@@ -1,12 +1,19 @@
+<evaluator-consent-banner></evaluator-consent-banner>
 <router-outlet></router-outlet>
 <footer>
-  <a [href]="'mailto:' + atob(mail)"
+  <a [href]="'mailto:' + atob(mail)" (click)="onContactClick()"
     ><i class="material-icons">email</i>contact</a
   >
-  <a target="_blank" href="https://linkedin.com/company/interchouette-itc"
+  <a
+    target="_blank"
+    href="https://linkedin.com/company/interchouette-itc"
+    (click)="onOutboundClick('linkedin')"
     ><i class="material-icons">work</i>linkedin</a
   >
-  <a target="_blank" href="https://github.com/Interchouette-ITC"
+  <a
+    target="_blank"
+    href="https://github.com/Interchouette-ITC"
+    (click)="onOutboundClick('github')"
     ><i class="material-icons">code</i>github</a
   >
 </footer>
