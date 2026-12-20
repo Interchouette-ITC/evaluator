@@ -110,12 +110,8 @@
     "undici": "8.14.1",
     "glob": "14.0.9",
     "minimatch": "11.0.19",
-    "node-gyp": {
-      "tar": "8.1.10"
-    },
-    "sqlite3": {
-      "tar": "8.1.10"
-    }
+    "tar": "8.1.10",
+    "css-what": "8.1.0"
   },
   "allowScripts": {
     "sqlite3@6.0.1": true,
