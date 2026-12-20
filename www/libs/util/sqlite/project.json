@@ -18,7 +18,7 @@
     },
     "lint": {
       "options": {
-        "args": ["**/*.ts", "**/*.html"]
+        "args": ["**/*.ts"]
       }
     }
   }

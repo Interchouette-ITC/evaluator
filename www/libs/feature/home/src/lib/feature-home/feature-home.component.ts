@@ -14,7 +14,7 @@ import {
   DataAccessPuppeteerModule,
   PuppeteerService,
 } from "@evaluator/data-access-puppeteer";
-import { Subscription } from "rxjs";
+import { concatMap, Subscription } from "rxjs";
 import { Message, MessageResult } from "@evaluator/shared-types";
 import {
   EVALUATOR_ANALYTICS,
@@ -86,8 +86,8 @@ export class HomeComponent implements OnDestroy, OnInit {
   private sendResults() {
     this.getMessageSubscription = this.puppeteerService
       .getMessage()
-      .subscribe(async (message: Promise<MessageResult | boolean | string>) => {
-        const result = await message;
+      .pipe(concatMap((message) => message))
+      .subscribe((result: MessageResult | boolean | string) => {
         if (!result) {
           this.hasResponse = true;
           this.trackEvaluationComplete();
@@ -155,7 +155,12 @@ export class HomeComponent implements OnDestroy, OnInit {
   }
 
   private isEvaluationError(result: string): boolean {
-    return result.startsWith("error ") || result.startsWith("isValidHttpUrl");
+    return (
+      result.startsWith("error ") ||
+      result.startsWith("isValidHttpUrl") ||
+      result.startsWith("getNewPage err") ||
+      result.startsWith("browser err")
+    );
   }
 }
 

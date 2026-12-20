@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  DestroyRef,
   OnInit,
 } from "@angular/core";
 import { AnalyticsService } from "./analytics.service";
@@ -19,11 +20,21 @@ export class ConsentBannerComponent implements OnInit {
   constructor(
     private readonly analytics: AnalyticsService,
     private readonly changeDetectorRef: ChangeDetectorRef,
+    private readonly destroyRef: DestroyRef,
   ) {}
 
   ngOnInit(): void {
-    this.visible = this.analytics.needsBanner();
-    this.changeDetectorRef.markForCheck();
+    this.syncVisibility();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "evaluator.analytics.consent") {
+        return;
+      }
+      this.syncVisibility();
+    };
+    window.addEventListener("storage", onStorage);
+    this.destroyRef.onDestroy(() =>
+      window.removeEventListener("storage", onStorage),
+    );
   }
 
   accept(): void {
@@ -34,5 +45,10 @@ export class ConsentBannerComponent implements OnInit {
   reject(): void {
     this.analytics.denyAnalytics();
     this.visible = false;
+  }
+
+  private syncVisibility(): void {
+    this.visible = this.analytics.needsBanner();
+    this.changeDetectorRef.markForCheck();
   }
 }

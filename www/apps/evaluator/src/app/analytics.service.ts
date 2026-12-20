@@ -33,6 +33,7 @@ export class AnalyticsService implements EvaluatorAnalytics {
   private readonly doc = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   private booted = false;
+  private analyticsGranted = false;
 
   /** Load GA4 on the production host with Consent Mode v2 defaults. */
   init(): void {
@@ -63,6 +64,17 @@ export class AnalyticsService implements EvaluatorAnalytics {
         this.sendPageView(event.urlAfterRedirects);
       });
     this.destroyRef.onDestroy(() => sub.unsubscribe());
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== CONSENT_STORAGE_KEY) {
+        return;
+      }
+      this.syncConsentFromStorage();
+    };
+    window.addEventListener("storage", onStorage);
+    this.destroyRef.onDestroy(() =>
+      window.removeEventListener("storage", onStorage),
+    );
   }
 
   needsBanner(): boolean {
@@ -87,7 +99,11 @@ export class AnalyticsService implements EvaluatorAnalytics {
     if (!this.booted || typeof window.gtag !== "function") {
       return;
     }
-    window.gtag("event", event, params ?? {});
+    const payload = { ...(params ?? {}) };
+    if (!this.analyticsGranted) {
+      delete payload["target_host"];
+    }
+    window.gtag("event", event, payload);
   }
 
   private sendPageView(path: string): void {
@@ -105,7 +121,13 @@ export class AnalyticsService implements EvaluatorAnalytics {
     }
   }
 
+  private syncConsentFromStorage(): void {
+    const stored = this.readConsent();
+    this.updateConsent(stored ?? "denied");
+  }
+
   private updateConsent(analyticsStorage: "granted" | "denied"): void {
+    this.analyticsGranted = analyticsStorage === "granted";
     if (typeof window.gtag !== "function") {
       return;
     }
