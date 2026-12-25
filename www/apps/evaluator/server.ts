@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws';
 import * as http from 'http';
 import { createProxyMiddleware as proxy } from 'http-proxy-middleware';
 import { Message } from '@evaluator/shared-types';
+import { gaMpApiMiddleware } from './src/ga-mp';
 import {
   PuppeteerResolver,
   isValidHttpUrl,
@@ -86,6 +87,8 @@ const mcpProxy = proxy({
 
 export function createApp(): express.Express {
   const app = express();
+  // GA4 Measurement Protocol for API traffic (off unless GA_MP_API_SECRET is set).
+  app.use(gaMpApiMiddleware);
   const distFolder = join(process.cwd(), 'dist/evaluator/browser');
 
   app.get(/^\/evaluate(\/.*)?$/, PuppeteerResolver.resolve);

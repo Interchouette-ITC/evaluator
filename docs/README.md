@@ -358,6 +358,11 @@ Takeaways:
 
 ---
 
+## Analytics (GA4)
+
+- Browser: direct gtag.js `G-76ED182NZZ` with Consent Mode v2. Consent is shared across `*.interchouette.net` via the `itc_consent` cookie (`Domain=.interchouette.net`) and the `ic.consent.v1` localStorage mirror; a legacy `evaluator.analytics.consent` value is migrated once. GA loads only on `*.interchouette.net` (not localhost, `*.onrender.com` or `/admin`).
+- Server: optional GA4 Measurement Protocol events, **off unless `GA_MP_API_SECRET` is set**. When set, the Express gateway sends `api_request` (route template, method, status, duration, UA family, referrer host) and the MCP sidecar sends `mcp_session_start` and `mcp_tool_call`. No IP, body, query string or full UA is sent; `client_id` is random. Requests are fire-and-forget with a 1 s timeout.
+
 ## License
 
 [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) — see [`LICENSE`](../LICENSE).

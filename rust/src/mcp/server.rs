@@ -16,12 +16,15 @@ use rmcp::{
     ErrorData as McpError, ServerHandler, ServiceExt,
 };
 
+use crate::mcp::ga_mp::{self, McpAnalytics};
 use crate::mcp::tool_args::{BatchArgs, EvaluateArgs};
 use crate::node_entry::{spawn_batch, spawn_evaluate};
 
 /// MCP server handle - tools spawn the shared Node entry.
 #[derive(Clone, Default)]
-pub struct EvaluatorMcp;
+pub struct EvaluatorMcp {
+    analytics: Arc<std::sync::Mutex<McpAnalytics>>,
+}
 
 /// Default HTTP bind address for Streamable MCP.
 pub const DEFAULT_HTTP_LISTEN: &str = "0.0.0.0:9790";
@@ -197,7 +200,7 @@ fn read_functions_catalog() -> Result<String, String> {
 
 /// Serves MCP over stdio until the client disconnects.
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let server = EvaluatorMcp;
+    let server = EvaluatorMcp::default();
     let service = server.serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
@@ -208,7 +211,7 @@ pub async fn run_http(addr: &str) -> std::io::Result<()> {
     let config =
         rmcp::transport::streamable_http_server::tower::StreamableHttpServerConfig::default();
     let service = rmcp::transport::streamable_http_server::tower::StreamableHttpService::new(
-        || Ok(EvaluatorMcp),
+        || Ok(EvaluatorMcp::default()),
         Arc::new(
             rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default(),
         ),
@@ -226,6 +229,61 @@ pub async fn run_http(addr: &str) -> std::io::Result<()> {
 
 #[tool_handler]
 impl ServerHandler for EvaluatorMcp {
+    /// Records the client name and emits `mcp_session_start` (no-op without GA_MP_API_SECRET).
+    async fn initialize(
+        &self,
+        request: rmcp::model::InitializeRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::InitializeResult, McpError> {
+        let client_name = request.client_info.name.clone();
+        context.peer.set_peer_info(request.clone());
+        let mut info = self.get_info();
+        if self
+            .supported_protocol_versions()
+            .contains(&request.protocol_version)
+        {
+            info.protocol_version = request.protocol_version.clone();
+        }
+        let session_id = {
+            let mut a = self.analytics.lock().unwrap_or_else(|e| e.into_inner());
+            a.client_name = Some(client_name.clone());
+            a.session_id.clone()
+        };
+        ga_mp::send_event(&session_id, ga_mp::build_session_start(Some(&client_name)));
+        Ok(info)
+    }
+
+    /// Dispatches the tool call and emits `mcp_tool_call` with status and duration.
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, McpError> {
+        let tool_name = request.name.to_string();
+        let started = std::time::Instant::now();
+        let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        let result = Self::tool_router().call(tcc).await;
+        let status = match &result {
+            Ok(rmcp::model::CallToolResponse::Complete(r)) if r.is_error == Some(true) => "error",
+            Ok(_) => "ok",
+            Err(_) => "error",
+        };
+        let (session_id, client_name) = {
+            let a = self.analytics.lock().unwrap_or_else(|e| e.into_inner());
+            (a.session_id.clone(), a.client_name.clone())
+        };
+        ga_mp::send_event(
+            &session_id,
+            ga_mp::build_tool_call(
+                &tool_name,
+                status,
+                started.elapsed().as_millis() as u64,
+                client_name.as_deref(),
+            ),
+        );
+        result
+    }
+
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(rmcp::model::Implementation::new(
@@ -244,7 +302,7 @@ mod tests {
 
     #[test]
     fn mcp_server_version_matches_crate() {
-        let info = EvaluatorMcp.get_info();
+        let info = EvaluatorMcp::default().get_info();
         assert_eq!(info.server_info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(info.server_info.name.as_str(), "evaluator");
     }

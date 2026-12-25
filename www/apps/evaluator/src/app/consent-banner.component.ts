@@ -5,7 +5,7 @@ import {
   DestroyRef,
   OnInit,
 } from "@angular/core";
-import { AnalyticsService } from "./analytics.service";
+import { AnalyticsService, CONSENT_STORAGE_KEY } from "./analytics.service";
 
 @Component({
   selector: "evaluator-consent-banner",
@@ -26,7 +26,7 @@ export class ConsentBannerComponent implements OnInit {
   ngOnInit(): void {
     this.syncVisibility();
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== "evaluator.analytics.consent") {
+      if (event.key !== null && event.key !== CONSENT_STORAGE_KEY) {
         return;
       }
       this.syncVisibility();
