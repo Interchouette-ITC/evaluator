@@ -1,39 +1,63 @@
-# Keep npm and GitHub Actions on current non-major updates.
-# Group Angular packages so peers stay aligned (avoids npm ERESOLVE).
 version: 2
 updates:
-  - package-ecosystem: npm
-    directory: /www
-    schedule:
-      interval: weekly
-      day: monday
-    reviewers:
-      - gRoussac
-    open-pull-requests-limit: 5
-    groups:
-      angular:
-        patterns:
-          - "@angular/*"
-          - "@angular-eslint/*"
-      analogjs:
-        patterns:
-          - "@analogjs/*"
-    ignore:
-      - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-    reviewers:
-      - gRoussac
-    open-pull-requests-limit: 5
-    labels:
-      - dependencies
-      - github-actions
-    ignore:
-      - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
+- package-ecosystem: npm
+  directory: /www
+  schedule: {interval: weekly, day: monday, time: '06:00', timezone: Europe/Amsterdam}
+  open-pull-requests-limit: 2
+  groups:
+    npm-minor-patch:
+      applies-to: version-updates
+      patterns: ['*']
+      update-types: [minor, patch]
+    npm-security:
+      applies-to: security-updates
+      patterns: ['*']
+  ignore:
+  - dependency-name: '*'
+    update-types: ['version-update:semver-major']
+- package-ecosystem: github-actions
+  directory: /
+  schedule: {interval: weekly, day: monday, time: '06:00', timezone: Europe/Amsterdam}
+  open-pull-requests-limit: 2
+  labels: [dependencies, github-actions]
+  ignore:
+  - dependency-name: '*'
+    update-types: ['version-update:semver-major']
+  groups:
+    github-actions-minor-patch:
+      applies-to: version-updates
+      patterns: ['*']
+      update-types: [minor, patch]
+    github-actions-security:
+      applies-to: security-updates
+      patterns: ['*']
+- package-ecosystem: cargo
+  directory: /rust
+  schedule: {interval: weekly, day: monday, time: '06:00', timezone: Europe/Amsterdam}
+  open-pull-requests-limit: 2
+  groups:
+    cargo-minor-patch:
+      applies-to: version-updates
+      patterns: ['*']
+      update-types: [minor, patch]
+    cargo-security:
+      applies-to: security-updates
+      patterns: ['*']
+  ignore:
+  - dependency-name: '*'
+    update-types: ['version-update:semver-major']
+- package-ecosystem: docker
+  directory: /docker
+  schedule: {interval: weekly, day: monday, time: '06:00', timezone: Europe/Amsterdam}
+  open-pull-requests-limit: 2
+  groups:
+    docker-minor-patch:
+      applies-to: version-updates
+      patterns: ['*']
+      update-types: [minor, patch]
+    docker-security:
+      applies-to: security-updates
+      patterns: ['*']
+  ignore:
+  - dependency-name: '*'
+    update-types: ['version-update:semver-major']
