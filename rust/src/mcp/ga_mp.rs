@@ -13,6 +13,8 @@ use serde_json::{json, Value};
 pub const GA_MP_MEASUREMENT_ID: &str = "G-76ED182NZZ";
 const GA_MP_ENDPOINT: &str = "https://www.google-analytics.com/mp/collect";
 const GA_MP_TIMEOUT: Duration = Duration::from_secs(1);
+/// One shared GA client id for all MCP traffic (no browser, no real visitor).
+const MCP_CLIENT_ID: &str = "evaluator-mcp";
 
 /// Per-session analytics state (random id + client name from initialize).
 #[derive(Clone, Debug)]
@@ -111,14 +113,15 @@ pub fn build_payload(session_id: &str, event: Value) -> Value {
 }
 
 /// Sends one event in the background. Does nothing when the secret is unset.
-pub fn send_event(session_id: &str, event: Value) {
+pub fn send_event(session_id: &str, mut event: Value) {
     let Some(secret) = api_secret() else {
         return;
     };
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    let body = build_payload(session_id, event);
+    event["params"]["mcp_session"] = json!(session_id);
+    let body = build_payload(MCP_CLIENT_ID, event);
     let session = session_id.to_string();
     drop(session);
     handle.spawn(async move {

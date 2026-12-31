@@ -1,6 +1,7 @@
 import {
   buildApiRequestEvent,
   buildMpPayload,
+  gaClientId,
   mpEnabled,
   referrerHost,
   shouldTrackApiRequest,
@@ -68,11 +69,16 @@ describe("GA MP event builder", () => {
     expect(JSON.stringify(ev)).not.toContain("curl/8.5.0");
   });
 
-  it("builds a non-personalized payload with a random client_id", () => {
+  it("builds a non-personalized payload with a shared client_id", () => {
     const p = buildMpPayload({ name: "api_request", params: {} });
     expect(p.non_personalized_ads).toBe(true);
-    expect(p.client_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(p.client_id).toBe("evaluator-api");
     expect(p.events).toHaveLength(1);
+  });
+
+  it("reuses the gtag _ga cookie id when present", () => {
+    expect(gaClientId("a=1; _ga=GA1.1.123.456; b=2")).toBe("123.456");
+    expect(gaClientId(undefined)).toBe("evaluator-api");
   });
 
   it("is disabled when GA_MP_API_SECRET is unset", () => {
