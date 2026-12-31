@@ -113,13 +113,14 @@ pub fn build_payload(session_id: &str, event: Value) -> Value {
 }
 
 /// Sends one event in the background. Does nothing when the secret is unset.
-pub fn send_event(session_id: &str, event: Value) {
+pub fn send_event(session_id: &str, mut event: Value) {
     let Some(secret) = api_secret() else {
         return;
     };
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
+    event["params"]["mcp_session"] = json!(session_id);
     let body = build_payload(MCP_CLIENT_ID, event);
     let session = session_id.to_string();
     drop(session);
