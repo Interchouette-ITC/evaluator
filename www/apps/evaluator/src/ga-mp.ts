@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 
 /**
@@ -126,9 +125,14 @@ export function buildApiRequestEvent(input: {
   };
 }
 
+/** Visitor id from the gtag `_ga` cookie ("GA1.1.<id>"), else one shared id. */
+export function gaClientId(cookie: string | undefined): string {
+  return /(?:^|;\s*)_ga=GA\d\.\d\.(\d+\.\d+)/.exec(cookie ?? "")?.[1] ?? "evaluator-api";
+}
+
 export function buildMpPayload(
   event: MpEvent,
-  clientId = randomUUID(),
+  clientId = "evaluator-api",
 ): MpPayload {
   return {
     client_id: clientId,
@@ -140,7 +144,7 @@ export function buildMpPayload(
 /** POST to GA4 MP, non-blocking; never throws. */
 export function sendMpEvent(
   event: MpEvent,
-  clientId?: `${string}-${string}-${string}-${string}-${string}`,
+  clientId?: string,
 ): void {
   const secret = process.env["GA_MP_API_SECRET"]?.trim();
   if (!secret) return;
@@ -174,6 +178,7 @@ export function gaMpApiMiddleware(
   }
   const started = process.hrtime.bigint();
   res.once("finish", () => {
+    if (res.statusCode === 404) return;
     try {
       const durationMs = Number(process.hrtime.bigint() - started) / 1e6;
       sendMpEvent(
@@ -185,6 +190,7 @@ export function gaMpApiMiddleware(
           userAgent: req.get("user-agent") ?? undefined,
           referer: req.get("referer") ?? req.get("referrer") ?? undefined,
         }),
+        gaClientId(req.get("cookie")),
       );
     } catch {
       /* swallow */
