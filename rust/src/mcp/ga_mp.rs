@@ -2,8 +2,8 @@
 //!
 //! Enabled only when `GA_MP_API_SECRET` is set. Fire-and-forget (spawned task,
 //! 1s timeout, errors swallowed). No PII: only tool name, status, duration and
-//! the client name sent in MCP `initialize`. `client_id` is a random UUID per
-//! MCP session.
+//! the client name sent in MCP `initialize`. HTTP `client_id` is a daily
+//! keyed hash of the caller's IP; stdio uses one random UUID per process.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -118,9 +118,9 @@ pub fn send_event(session_id: &str, event: Value) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
+    let mut event = event;
+    event["params"]["session_id"] = json!(session_for_client(session_id));
     let body = build_payload(session_id, event);
-    let session = session_id.to_string();
-    drop(session);
     handle.spawn(async move {
         let client = match reqwest::Client::builder().timeout(GA_MP_TIMEOUT).build() {
             Ok(c) => c,
@@ -136,6 +136,180 @@ pub fn send_event(session_id: &str, event: Value) {
             .send()
             .await;
     });
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn normalize_ip(ip: std::net::IpAddr) -> String {
+    match ip {
+        std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => v6.to_string(),
+        },
+        v4 => v4.to_string(),
+    }
+}
+
+/// Same daily pseudonymous identifier as the Express gateway.
+pub fn daily_client_id(ip: &str, secret: &str, now: u64) -> String {
+    use ring::hmac;
+    let day = now / 86_400;
+    let root = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    let salt = hmac::sign(&root, format!("evaluator-ga4-daily:{day}").as_bytes());
+    let key = hmac::Key::new(hmac::HMAC_SHA256, salt.as_ref());
+    let digest = hmac::sign(&key, format!("evaluator-ga4-ip:{ip}").as_bytes());
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest.as_ref()[..16]);
+    b[6] = (b[6] & 0x0f) | 0x80;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
+}
+
+fn valid_client_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, c)| {
+            if [8, 13, 18, 23].contains(&i) {
+                c == b'-'
+            } else {
+                c.is_ascii_digit() || (b'a'..=b'f').contains(&c)
+            }
+        })
+}
+
+pub fn is_automated_client(ua: Option<&str>) -> bool {
+    let s = ua.unwrap_or("").to_lowercase();
+    [
+        "bot",
+        "crawl",
+        "spider",
+        "slurp",
+        "bingpreview",
+        "headless",
+        "uptime",
+        "pingdom",
+        "statuscake",
+        "betteruptime",
+        "checkly",
+        "site24x7",
+        "newrelicpinger",
+        "datadog",
+        "kube-probe",
+        "lighthouse",
+    ]
+    .iter()
+    .any(|pattern| s.contains(pattern))
+}
+
+pub struct Caller {
+    pub client_id: String,
+    pub automated: bool,
+}
+
+/// Resolve analytics identity without retaining the caller's IP address.
+pub fn caller(
+    context: &rmcp::service::RequestContext<rmcp::RoleServer>,
+    fallback: &str,
+    client_name: Option<&str>,
+) -> Caller {
+    let parts = context.extensions.get::<axum::http::request::Parts>();
+    let test_client = client_name.is_some_and(|n| n == "grokbot-ga-test");
+    let Some(parts) = parts else {
+        return Caller {
+            client_id: fallback.to_string(),
+            automated: test_client,
+        };
+    };
+    let header = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
+    let automated = test_client || is_automated_client(header("user-agent"));
+    let Some(secret) = api_secret() else {
+        return Caller {
+            client_id: fallback.to_string(),
+            automated,
+        };
+    };
+
+    let peer = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0.ip());
+    let peer_loopback = peer.is_some_and(|ip| {
+        normalize_ip(ip)
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+    });
+
+    let forwarded = if peer_loopback {
+        header("x-evaluator-ga-client-id").filter(|id| valid_client_id(id))
+    } else {
+        None
+    };
+    if let Some(id) = forwarded {
+        return Caller {
+            client_id: id.to_string(),
+            automated,
+        };
+    }
+
+    let render_ip = if std::env::var("RENDER").as_deref() == Ok("true") {
+        header("cf-connecting-ip").and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
+    } else {
+        None
+    };
+    let client_id = match render_ip.or(peer) {
+        Some(ip) => daily_client_id(&normalize_ip(ip), &secret, now_secs()),
+        None => fallback.to_string(),
+    };
+    Caller {
+        client_id,
+        automated,
+    }
+}
+
+type Sessions = std::collections::HashMap<String, (u64, u64)>;
+static SESSIONS: std::sync::OnceLock<std::sync::Mutex<Sessions>> = std::sync::OnceLock::new();
+const SESSION_IDLE_SECS: u64 = 30 * 60;
+const MAX_SESSIONS: usize = 10_000;
+
+fn session_in(sessions: &mut Sessions, client_id: &str, now: u64) -> u64 {
+    if !sessions.contains_key(client_id) && sessions.len() >= MAX_SESSIONS {
+        sessions.retain(|_, (_, last)| now.saturating_sub(*last) < SESSION_IDLE_SECS);
+        if sessions.len() >= MAX_SESSIONS {
+            let oldest = sessions
+                .iter()
+                .min_by_key(|(_, (_, last))| *last)
+                .map(|(id, _)| id.clone());
+            if let Some(id) = oldest {
+                sessions.remove(&id);
+            }
+        }
+    }
+    let entry = sessions.entry(client_id.to_string()).or_insert((now, now));
+    if now.saturating_sub(entry.1) >= SESSION_IDLE_SECS {
+        entry.0 = now;
+    }
+    entry.1 = now;
+    entry.0
+}
+
+fn session_for_client(client_id: &str) -> u64 {
+    let mut sessions = SESSIONS
+        .get_or_init(|| std::sync::Mutex::new(Sessions::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    session_in(&mut sessions, client_id, now_secs())
 }
 
 pub type SharedAnalytics = Arc<std::sync::Mutex<McpAnalytics>>;
@@ -162,6 +336,26 @@ mod tests {
         let ev = build_session_start(Some("cursor"));
         assert_eq!(ev["name"], "mcp_session_start");
         assert_eq!(ev["params"]["client_name"], "cursor");
+    }
+
+    #[test]
+    fn daily_ids_are_stable_and_rotate() {
+        let a = daily_client_id("192.0.2.1", "test-secret", 100);
+        assert_eq!(a, daily_client_id("192.0.2.1", "test-secret", 200));
+        assert_ne!(a, daily_client_id("192.0.2.2", "test-secret", 100));
+        assert_ne!(a, daily_client_id("192.0.2.1", "test-secret", 86_400));
+        assert!(valid_client_id(&a));
+        // Same expected values as the Express gateway tests.
+        assert_eq!(a, "afaf5314-aa43-8a86-9561-e5ad5c7a5dbb");
+        assert!(!a.contains("192.0.2.1"));
+    }
+
+    #[test]
+    fn sessions_expire_after_inactivity() {
+        let mut sessions = Sessions::new();
+        assert_eq!(session_in(&mut sessions, "a", 100), 100);
+        assert_eq!(session_in(&mut sessions, "a", 200), 100);
+        assert_eq!(session_in(&mut sessions, "a", 2000), 2000);
     }
 
     #[test]

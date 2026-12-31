@@ -223,7 +223,11 @@ pub async fn run_http(addr: &str) -> std::io::Result<()> {
         .route("/mcp/", method_router);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "evaluator-mcp HTTP listening");
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -249,7 +253,13 @@ impl ServerHandler for EvaluatorMcp {
             a.client_name = Some(client_name.clone());
             a.session_id.clone()
         };
-        ga_mp::send_event(&session_id, ga_mp::build_session_start(Some(&client_name)));
+        let caller = ga_mp::caller(&context, &session_id, Some(&client_name));
+        if !caller.automated {
+            ga_mp::send_event(
+                &caller.client_id,
+                ga_mp::build_session_start(Some(&client_name)),
+            );
+        }
         Ok(info)
     }
 
@@ -261,6 +271,11 @@ impl ServerHandler for EvaluatorMcp {
     ) -> Result<rmcp::model::CallToolResponse, McpError> {
         let tool_name = request.name.to_string();
         let started = std::time::Instant::now();
+        let (initial_id, initial_name) = {
+            let a = self.analytics.lock().unwrap_or_else(|e| e.into_inner());
+            (a.session_id.clone(), a.client_name.clone())
+        };
+        let caller = ga_mp::caller(&context, &initial_id, initial_name.as_deref());
         let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
         let result = Self::tool_router().call(tcc).await;
         let status = match &result {
@@ -268,19 +283,21 @@ impl ServerHandler for EvaluatorMcp {
             Ok(_) => "ok",
             Err(_) => "error",
         };
-        let (session_id, client_name) = {
+        let client_name = {
             let a = self.analytics.lock().unwrap_or_else(|e| e.into_inner());
-            (a.session_id.clone(), a.client_name.clone())
+            a.client_name.clone()
         };
-        ga_mp::send_event(
-            &session_id,
-            ga_mp::build_tool_call(
-                &tool_name,
-                status,
-                started.elapsed().as_millis() as u64,
-                client_name.as_deref(),
-            ),
-        );
+        if !caller.automated {
+            ga_mp::send_event(
+                &caller.client_id,
+                ga_mp::build_tool_call(
+                    &tool_name,
+                    status,
+                    started.elapsed().as_millis() as u64,
+                    client_name.as_deref(),
+                ),
+            );
+        }
         result
     }
 

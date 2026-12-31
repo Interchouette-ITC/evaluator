@@ -6,7 +6,7 @@ import { WebSocketServer } from 'ws';
 import * as http from 'http';
 import { createProxyMiddleware as proxy } from 'http-proxy-middleware';
 import { Message } from '@evaluator/shared-types';
-import { gaMpApiMiddleware } from './src/ga-mp';
+import { forwardMcpAnalyticsId, gaMpApiMiddleware } from './src/ga-mp';
 import {
   PuppeteerResolver,
   isValidHttpUrl,
@@ -82,6 +82,7 @@ const mcpProxy = proxy({
   timeout: 120_000,
   on: {
     error: proxyOnError('mcp-proxy'),
+    proxyReq: forwardMcpAnalyticsId,
   },
 });
 

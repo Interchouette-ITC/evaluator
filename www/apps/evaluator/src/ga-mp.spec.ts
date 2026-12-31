@@ -1,5 +1,8 @@
 import {
   buildApiRequestEvent,
+  dailyClientId,
+  isAutomatedClient,
+  sessionForClient,
   buildMpPayload,
   mpEnabled,
   referrerHost,
@@ -79,5 +82,31 @@ describe("GA MP event builder", () => {
     expect(mpEnabled(undefined)).toBe(false);
     expect(mpEnabled("")).toBe(false);
     expect(mpEnabled("abc")).toBe(true);
+  });
+});
+
+describe("GA MP caller identity and filtering", () => {
+  it("uses a stable daily caller id that rotates by UTC day", () => {
+    const a = dailyClientId("192.0.2.1", "test-secret", 100_000);
+    expect(a).toBe(dailyClientId("::ffff:192.0.2.1", "test-secret", 200_000));
+    expect(a).toBe("afaf5314-aa43-8a86-9561-e5ad5c7a5dbb");
+    expect(a).not.toBe(dailyClientId("192.0.2.2", "test-secret", 100_000));
+    expect(a).not.toBe(dailyClientId("192.0.2.1", "test-secret", 86_400_000));
+    expect(a).toMatch(/^[0-9a-f-]{36}$/);
+    expect(a).not.toContain("192.0.2.1");
+  });
+
+  it("starts a new session after 30 minutes of inactivity", () => {
+    expect(sessionForClient("test-caller", 100_000)).toBe(100);
+    expect(sessionForClient("test-caller", 200_000)).toBe(100);
+    expect(sessionForClient("test-caller", 2_000_000)).toBe(2000);
+  });
+
+  it("detects bots and monitors but keeps regular API clients", () => {
+    expect(isAutomatedClient("Googlebot/2.1")).toBe(true);
+    expect(isAutomatedClient("UptimeRobot/2.0")).toBe(true);
+    expect(isAutomatedClient("curl/8.5.0")).toBe(false);
+    expect(isAutomatedClient("python-requests/2.31")).toBe(false);
+    expect(isAutomatedClient(undefined)).toBe(false);
   });
 });
